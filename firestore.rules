@@ -31,12 +31,104 @@ service cloud.firestore {
         && data.completedLessonIds is list;
     }
 
+    // --- OJ Role Helpers ---
+    // Roles are stored in two places, in priority order:
+    //  1. Firebase Auth custom claim `role` (set server-side / via Admin SDK
+    //     — see DEPLOYMENT_GUIDE.md; this is the production mechanism).
+    //  2. The `role` field on the user's `users/{uid}` document (used until
+    //     claims are set; the Admin page writes this field).
+    function claimRole() {
+      return request.auth.token.get('role', '');
+    }
+
+    function docRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user');
+    }
+
+    function ojRole() {
+      return claimRole() != '' ? claimRole() : docRole();
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && ojRole() == role;
+    }
+
+    function isOJAdmin() {
+      return isSignedIn() && (claimRole() == 'admin' || docRole() == 'admin');
+    }
+
+    function isSetterOrAdmin() {
+      return isSignedIn() && (claimRole() in ['setter', 'admin'] || docRole() in ['setter', 'admin']);
+    }
+
+    function isHostOrAdmin() {
+      return isSignedIn() && (claimRole() in ['host', 'admin'] || docRole() in ['host', 'admin']);
+    }
+
     // --- Collections ---
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && isValidUser(incoming());
       allow update: if isOwner(userId) && isValidUser(incoming());
       allow delete: if false; // Users cannot delete their profiles via client
+    }
+
+    // --- CODEPATH OJ Collections ---
+
+    // Problems: public problems readable by anyone; drafts only by
+    // their setter author or an admin. Writes restricted to setters/admins.
+    match /oj_problems/{problemId} {
+      allow read: if resource.data.isPublic == true || isSetterOrAdmin();
+      allow create: if isSetterOrAdmin()
+        && incoming().keys().hasAll(['id', 'title', 'statement', 'testCases', 'timeLimitMs', 'memoryLimitMb'])
+        && incoming().testCases.size() <= 20
+        && incoming().timeLimitMs <= 10000
+        && incoming().memoryLimitMb <= 1024;
+      allow update: if isOJAdmin()
+        || (hasRole('setter') && resource.data.authorId == request.auth.uid);
+      allow delete: if isOJAdmin();
+    }
+
+    // Submissions: readable by the author or an admin; created only by
+    // the submitting user, with the source capped at 64 KB. Immutable
+    // after creation (verdicts are never edited by clients).
+    match /oj_submissions/{submissionId} {
+      allow read: if isOwner(resource.data.userId) || isOJAdmin();
+      allow create: if isSignedIn()
+        && incoming().userId == request.auth.uid
+        && incoming().source is string
+        && incoming().source.size() <= 65536
+        && incoming().verdict in ['AC', 'WA', 'TLE', 'MLE', 'CE', 'RE', 'PENDING', 'RUNNING', 'IE'];
+      allow update, delete: if false;
+    }
+
+    // Contests: public contests readable by anyone; private ones by
+    // signed-in users. Created by hosts/admins; edited only by the
+    // owning host or an admin.
+    match /oj_contests/{contestId} {
+      allow read: if resource.data.isPublic == true || isSignedIn();
+      allow create: if isHostOrAdmin()
+        && incoming().hostId == request.auth.uid
+        && incoming().problems.size() >= 1
+        && incoming().problems.size() <= 26;
+      allow update: if isOJAdmin()
+        || (hasRole('host') && resource.data.hostId == request.auth.uid);
+      allow delete: if isOJAdmin();
+    }
+
+    // Contest participants: anyone signed in can read the roster;
+    // a user can only register (or unregister) themselves.
+    match /oj_contest_participants/{participantId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow delete: if isOwner(resource.data.userId) || isOJAdmin();
+      allow update: if false;
+    }
+
+    // Bookmarks: strictly per-user.
+    match /oj_bookmarks/{bookmarkId} {
+      allow read, write: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
     }
   }
 }

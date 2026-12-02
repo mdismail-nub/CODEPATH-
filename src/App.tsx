@@ -2,6 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
 import { AppStateProvider } from './AppStateContext';
+import { OJProvider } from './oj/ojContext';
+import ProblemsPage from './oj/pages/ProblemsPage';
+import ProblemPage from './oj/pages/ProblemPage';
+import ContestsPage from './oj/pages/ContestsPage';
+import ContestPage from './oj/pages/ContestPage';
+import SubmissionsPage from './oj/pages/SubmissionsPage';
+import SubmissionDetailPage from './oj/pages/SubmissionDetailPage';
+import AdminPage from './oj/pages/AdminPage';
 import { Navbar } from './components/Navbar';
 import { LoadingScreen } from './components/LoadingScreen';
 import { LandingPage } from './pages/LandingPage';
@@ -24,6 +32,7 @@ export default function App() {
 
   return (
     <AppStateProvider>
+      <OJProvider>
       <AnimatePresence mode="wait">
         {isLoading && <LoadingScreen key="loader" onComplete={() => setIsLoading(false)} />}
       </AnimatePresence>
@@ -51,6 +60,15 @@ export default function App() {
           <Route path="/certificate/:id" element={<VerifyCertificate />} />
           <Route path="/certificates/:topicSlug" element={<CertificateView />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          {/* CODEPATH OJ */}
+          <Route path="/oj" element={<ProblemsPage />} />
+          <Route path="/problems" element={<ProblemsPage />} />
+          <Route path="/problems/:id" element={<ProblemPage />} />
+          <Route path="/contests" element={<ContestsPage />} />
+          <Route path="/contests/:id" element={<ContestPage />} />
+          <Route path="/submissions" element={<SubmissionsPage />} />
+          <Route path="/submissions/:id" element={<SubmissionDetailPage />} />
+          <Route path="/admin" element={<AdminPage />} />
         </Routes>
       </main>
       
@@ -100,6 +118,7 @@ export default function App() {
       )}
     </div>
       )}
+      </OJProvider>
     </AppStateProvider>
   );
 }
