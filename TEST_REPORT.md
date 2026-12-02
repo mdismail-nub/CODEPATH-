@@ -72,3 +72,8 @@ on Vercel) and `vercel.json` SPA rewrites that never shadow `/api/*`.
 - Live Firebase Auth + Firestore round-trip (needs user credentials / deployed rules).
 - Mobile/tablet/desktop visual QA (no browser here).
 - Load/rate-limit behaviour under real traffic (rate limiter is in-memory, per-process).
+
+## Vercel live verification (2026-12-02, after PR #174 merge)
+- Deployment dpl_BKFgkGz6pN1fJjL5pAn1FKwA3gAa (main @ 4df7864): READY, target production, alias codepath-oj.vercel.app.
+- Homepage 200, /problems 200, /api/judge/health 200 with runtime vercel-serverless.
+- Initial failure: POST /api/judge/run → FUNCTION_INVOCATION_FAILED on every request incl. GET (BUG-006). Fixed by making the function self-contained; local handler test: GET 405, empty 400, AC + WA live via Judge0.

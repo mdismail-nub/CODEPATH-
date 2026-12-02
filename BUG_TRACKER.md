@@ -72,3 +72,8 @@
 
 ### FIX-005 — `firestore.rules` draft contained a dead/confusing `isAdmin()` helper
 - Removed; role checks now use `isOJAdmin()` / `isSetterOrAdmin()` / `isHostOrAdmin()` only.
+
+## BUG-006 — Vercel /api/judge/run crashed with FUNCTION_INVOCATION_FAILED (High, fixed 2026-12-02)
+- Symptom: after merging PR #174 and deploying to Vercel (codepath-oj.vercel.app, deployment dpl_BKFgkGz6pN1fJjL5pAn1FKwA3gAa, READY), homepage and /problems returned 200 and /api/judge/health worked, but every POST /api/judge/run — and even a GET, which should return 405 — failed with FUNCTION_INVOCATION_FAILED. The handler never ran: the module failed to load.
+- Cause: api/judge/run.ts imported the shared Judge0 client from ../../src/oj/*; Vercel's serverless bundling failed on those cross-directory imports. The same handler passed live Judge0 tests under tsx locally, so it was a bundling/load failure, not a Judge0 failure. (Runtime logs showed no error; build logs were clean.)
+- Fix: rewrote api/judge/run.ts as fully self-contained (inlined language table, verdict mapping, Judge0 client, seed limits; zero imports outside api/) and wrapped the whole handler in try/catch so failures return JSON 502 instead of crashing. Verified locally: GET 405, empty POST 400, correct C++ A+B → AC, wrong → WA, all via live Judge0. Canonical copies in src/oj/* remain the source of truth; keep the api/ copy in sync (noted in the file header).
