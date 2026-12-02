@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, LayoutGrid, BookOpen, BarChart3, Settings, LogOut, User, Award, Home as HomeIcon, Sun, Moon, Calendar, Target, ChevronRight, Github } from 'lucide-react';
+import { Menu, X, LayoutGrid, BookOpen, BarChart3, Settings, LogOut, User, Award, Home as HomeIcon, Sun, Moon, Calendar, Target, ChevronRight, Github, Trophy, Code2, ListChecks, ShieldCheck } from 'lucide-react';
 import { useAppState } from '../AppStateContext';
+import { useOJ } from '../oj/ojContext';
 import { cn } from '../lib/utils';
 
 export const Navbar = () => {
   const { stats, theme, toggleTheme, loginWithGitHub, logout } = useAppState();
+  const { role } = useOJ();
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
@@ -33,9 +35,13 @@ export const Navbar = () => {
   const navLinks = [
     { name: 'Learn', path: '/learn', icon: BookOpen },
     { name: 'Problems', path: '/topics', icon: LayoutGrid },
+    { name: 'OJ Problems', path: '/problems', icon: Code2 },
+    { name: 'Contests', path: '/contests', icon: Trophy },
+    { name: 'Submissions', path: '/submissions', icon: ListChecks },
     { name: 'Path', path: '/roadmap', icon: Target },
     { name: 'Dashboard', path: '/dashboard', icon: BarChart3 },
     { name: 'Certificates', path: '/certificates', icon: Award },
+    ...(role === 'admin' ? [{ name: 'Admin', path: '/admin', icon: ShieldCheck }] : []),
   ];
 
   const isLandingPage = location.pathname === '/';

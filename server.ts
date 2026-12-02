@@ -224,6 +224,96 @@ app.post("/api/notify-status-change", async (req, res) => {
   }
 });
 
+// --- CODEPATH OJ Judge API ---
+import { runJudge0 } from './src/oj/judge0Server';
+import { runLocalJudge } from './src/oj/localJudge';
+import { getLanguage, getLanguageByKey } from './src/oj/languages';
+import { getSeedProblem } from './src/oj/seed';
+import type { JudgeRunResult } from './src/oj/judge';
+
+const MAX_SOURCE_BYTES = 64 * 1024;
+const MAX_TEST_CASES = 20;
+const JUDGE_RATE_LIMIT = 10; // submissions per user per minute
+const JUDGE_RATE_WINDOW_MS = 60_000;
+
+const rateMap = new Map<string, number[]>();
+function rateLimited(key: string): boolean {
+  const now = Date.now();
+  const hits = (rateMap.get(key) ?? []).filter((t) => now - t < JUDGE_RATE_WINDOW_MS);
+  if (hits.length >= JUDGE_RATE_LIMIT) return true;
+  hits.push(now);
+  rateMap.set(key, hits);
+  return false;
+}
+
+function localJudgeEnabled(): boolean {
+  return process.env.LOCAL_JUDGE_ENABLED === 'true';
+}
+
+app.post('/api/judge/run', async (req, res) => {
+  const { problemId, languageId, languageKey, source, samplesOnly, testCases } = req.body ?? {};
+  const caller = (req.get('x-user-id') as string) || req.ip || 'anon';
+  if (rateLimited(`judge:${caller}`)) {
+    return res.status(429).json({ error: 'Rate limit exceeded: max 10 submissions per minute.' });
+  }
+  if (typeof source !== 'string' || source.length === 0) {
+    return res.status(400).json({ error: 'Source code is required.' });
+  }
+  if (source.length > MAX_SOURCE_BYTES) {
+    return res.status(400).json({ error: 'Source code exceeds the 64 KB limit.' });
+  }
+  // Resolve by stable key first (C++17/20/23 share Judge0 id 54).
+  const lang =
+    (typeof languageKey === 'string' && languageKey ? getLanguageByKey(languageKey) : undefined) ??
+    getLanguage(Number(languageId));
+  if (!lang) {
+    return res.status(400).json({ error: `Unsupported language ${languageKey ?? languageId}.` });
+  }
+  if (!Array.isArray(testCases) || testCases.length === 0 || testCases.length > MAX_TEST_CASES) {
+    return res.status(400).json({ error: `Provide 1–${MAX_TEST_CASES} test cases.` });
+  }
+  for (const tc of testCases) {
+    if (typeof tc?.input !== 'string' || typeof tc?.output !== 'string') {
+      return res.status(400).json({ error: 'Each test case needs string input and output.' });
+    }
+  }
+
+  // Resolve limits from the known problem (seed or defaults) — the client
+  // never dictates the time/memory limit.
+  const problem = typeof problemId === 'string' ? getSeedProblem(problemId) : undefined;
+  const timeLimitMs = problem?.timeLimitMs ?? 2000;
+  const memoryLimitMb = problem?.memoryLimitMb ?? 256;
+  const cases = samplesOnly ? testCases.filter((tc) => !tc.hidden) : testCases;
+
+  try {
+    let result: JudgeRunResult;
+    try {
+      result = await runJudge0(source, lang, cases, timeLimitMs, memoryLimitMb);
+    } catch (judge0Err) {
+      console.warn('Judge0 unavailable, falling back to local judge:', (judge0Err as Error).message);
+      if (!localJudgeEnabled()) {
+        return res.status(502).json({
+          error:
+            'Judge0 is unreachable and the local fallback judge is disabled. Set JUDGE0_URL or LOCAL_JUDGE_ENABLED=true.',
+        });
+      }
+      result = await runLocalJudge(source, lang, cases, timeLimitMs);
+    }
+    return res.json(result);
+  } catch (err) {
+    console.error('Judge error:', err);
+    return res.status(500).json({ error: 'Judge failed: ' + (err as Error).message });
+  }
+});
+
+app.get('/api/judge/health', (_req, res) => {
+  res.json({
+    judge0Url: (process.env.JUDGE0_URL ?? 'https://ce.judge0.com'),
+    judge0Configured: Boolean(process.env.JUDGE0_URL || process.env.JUDGE0_API_KEY),
+    localJudgeEnabled: localJudgeEnabled(),
+  });
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
